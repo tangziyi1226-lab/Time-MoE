@@ -960,10 +960,10 @@ class TimeMoeForPrediction(TimeMoePreTrainedModel, TSGenerationMixin):
             self.horizon_length_map[horizon_length] = i
         self.lm_heads = nn.ModuleList(lm_head_list)
 
-        self.loss_function = torch.nn.HuberLoss(reduction='none', delta=2.0)
-
         # Initialize weights and apply final processing
         self.post_init()
+        # Keep regression loss instead of transformers' token-level default loss.
+        self.huber_loss_fn = torch.nn.HuberLoss(reduction='none', delta=2.0)
 
     def set_decoder(self, decoder):
         self.model = decoder
@@ -1095,7 +1095,7 @@ class TimeMoeForPrediction(TimeMoePreTrainedModel, TSGenerationMixin):
             shift_labels = labels
 
         # Calculate loss with mask
-        losses = self.loss_function(shift_predictions, shift_labels)
+        losses = self.huber_loss_fn(shift_predictions, shift_labels)
 
         if loss_masks is not None:
             losses = losses * loss_masks

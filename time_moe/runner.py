@@ -1,6 +1,7 @@
 import os
 import math
 import random
+import inspect
 from functools import reduce
 from operator import mul
 
@@ -114,7 +115,7 @@ class TimeMoeRunner:
         log_in_local_rank_0(f'Set precision to {precision}')
         log_in_local_rank_0(f'Set normalization to {train_config["normalization_method"]}')
 
-        training_args = TimeMoETrainingArguments(
+        training_arg_values = dict(
             output_dir=self.output_path,
             num_train_epochs=num_train_epochs,
             # use_cpu=True,
@@ -149,12 +150,35 @@ class TimeMoeRunner:
             optim=train_config.get('optim', 'adamw_torch'),
             torch_compile=train_config.get('torch_compile', False),
             dataloader_num_workers=train_config.get('dataloader_num_workers') or 2,
+            disable_tqdm=bool(train_config.get('disable_tqdm', False)),
             ddp_find_unused_parameters=False,
-
             logging_dir=os.path.join(self.output_path, 'tb_logs'),
             save_only_model=train_config.get('save_only_model', True),
             save_total_limit=train_config.get('save_total_limit'),
         )
+
+        supported_train_args = set(inspect.signature(TimeMoETrainingArguments.__init__).parameters.keys())
+        alias_map = {
+            'evaluation_strategy': 'eval_strategy',
+        }
+        for src_key, dst_key in alias_map.items():
+            if src_key in training_arg_values and src_key not in supported_train_args and dst_key in supported_train_args:
+                training_arg_values[dst_key] = training_arg_values[src_key]
+
+        filtered_train_args = {}
+        ignored_keys = []
+        for key, value in training_arg_values.items():
+            if key in supported_train_args:
+                filtered_train_args[key] = value
+            else:
+                ignored_keys.append(key)
+        if len(ignored_keys) > 0:
+            log_in_local_rank_0(
+                f'Ignore unsupported training args in current transformers version: {sorted(ignored_keys)}',
+                type='warn'
+            )
+
+        training_args = TimeMoETrainingArguments(**filtered_train_args)
 
         model_path = train_config.pop('model_path', None) or self.model_path
         if model_path is not None:
@@ -186,6 +210,7 @@ class TimeMoeRunner:
         train_ds = self.get_train_dataset(
             train_config["data_path"],
             max_length=train_config["max_length"],
+            prediction_length=int(train_config.get("prediction_length", 0) or 0),
             stride=train_config["stride"],
             normalization_method=train_config["normalization_method"],
         )
@@ -200,11 +225,17 @@ class TimeMoeRunner:
 
         return trainer.model
 
-    def get_train_dataset(self, data_path, max_length, stride, normalization_method):
+    def get_train_dataset(self, data_path, max_length, prediction_length, stride, normalization_method):
         log_in_local_rank_0('Loading dataset...')
         dataset = TimeMoEDataset(data_path, normalization_method=normalization_method)
         log_in_local_rank_0('Processing dataset to fixed-size sub-sequences...')
-        window_dataset = TimeMoEWindowDataset(dataset, context_length=max_length, prediction_length=0, stride=stride, shuffle=False)
+        window_dataset = TimeMoEWindowDataset(
+            dataset,
+            context_length=max_length,
+            prediction_length=prediction_length,
+            stride=stride,
+            shuffle=False,
+        )
         return window_dataset
 
 

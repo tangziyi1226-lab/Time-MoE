@@ -31,6 +31,13 @@ if __name__ == "__main__":
         help="Step size for sliding the time-series window. Defaults to the value of max_length if not specified.",
     )
     parser.add_argument(
+        "--prediction_length",
+        "--output_length",
+        type=int,
+        default=0,
+        help="Output horizon length for each training window. Default: 0",
+    )
+    parser.add_argument(
         "--learning_rate", type=float, default=1e-4, help="learning rate"
     )
     parser.add_argument(
@@ -143,6 +150,11 @@ if __name__ == "__main__":
         default=4,
         help="number of workers for dataloader",
     )
+    parser.add_argument(
+        "--disable_tqdm",
+        action="store_true",
+        help="disable tqdm progress bars",
+    )
 
     args = parser.parse_args()
 
@@ -158,6 +170,7 @@ if __name__ == "__main__":
     runner.train_model(
         from_scratch=args.from_scratch,
         max_length=args.max_length,
+        prediction_length=args.prediction_length,
         stride=args.stride,
         data_path=args.data_path,
         normalization_method=args.normalization_method,
@@ -185,6 +198,7 @@ if __name__ == "__main__":
         logging_steps=args.logging_steps,
         max_grad_norm=args.max_grad_norm,
         dataloader_num_workers=args.dataloader_num_workers,
+        disable_tqdm=args.disable_tqdm,
         save_only_model=args.save_only_model,
         save_total_limit=args.save_total_limit,
     )
